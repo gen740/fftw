@@ -1,4 +1,4 @@
-/* Experimental arm64 NEON DFT solver. See reflect/README.md.
+/* Experimental Reflect DFT solver. See reflect/README.md.
    Copyright (c) 2026 gen740. SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "dft/dft.h"
@@ -6,11 +6,19 @@
 #if HAVE_REFLECT
 #include "simd-support/simd-common.h"
 
+#if HAVE_REFLECT_AVX2
+typedef void kernel(const plan *, R *, R *, R *, R *);
+#  define KERNELS "reflect/avx2.def"
+#  define ISA "avx2"
+#else
 typedef void kernel(const R *in, R *out, R *scratch);
+#  define KERNELS "reflect/sizes.def"
+#  define ISA "neon"
+#endif
 
-#define REFLECT(n, a, f, slots) \
+#define REFLECT(n, ...) \
      extern kernel X(reflect_f_ ## n), X(reflect_b_ ## n);
-#include "reflect/sizes.def"
+#include KERNELS
 #undef REFLECT
 
 typedef struct {
@@ -20,12 +28,17 @@ typedef struct {
      opcnt ops;
 } descriptor;
 
-/* Like the NEON codelets, count two-lane vector operations. */
-#define REFLECT(n, a, f, slots) \
+/* FFTW counts vector operations. AVX2 mixes two and four lanes. */
+#define ENTRY(n, slots, va, vf) \
      { n, X(reflect_f_ ## n), X(reflect_b_ ## n), \
-       2 * (slots) * sizeof(R), { (a) / 2, 0, (f) / 2, 0 } },
+       2 * (slots) * sizeof(R), { (va), 0, (vf), 0 } },
+#if HAVE_REFLECT_AVX2
+#  define REFLECT(n, a, f, slots, va, vf) ENTRY(n, slots, va, vf)
+#else
+#  define REFLECT(n, a, f, slots) ENTRY(n, slots, (a) / 2, (f) / 2)
+#endif
 static const descriptor kernels[] = {
-#include "reflect/sizes.def"
+#include KERNELS
 };
 #undef REFLECT
 
@@ -35,6 +48,7 @@ typedef struct {
      int forward;
 } P;
 
+#if !HAVE_REFLECT_AVX2
 static void apply(const plan *ego_, R *ri, R *ii, R *ro, R *io)
 {
      const P *ego = (const P *) ego_;
@@ -48,11 +62,12 @@ static void apply(const plan *ego_, R *ri, R *ii, R *ro, R *io)
           d->backward(ii, io, scratch);
      BUF_FREE(scratch, d->bytes);
 }
+#endif
 
 static void print(const plan *ego_, printer *p)
 {
      const P *ego = (const P *) ego_;
-     p->print(p, "(dft-reflect-neon-%D-%s)", ego->desc->n,
+     p->print(p, "(dft-reflect-" ISA "-%D-%s)", ego->desc->n,
               ego->forward ? "forward" : "backward");
 }
 
@@ -91,7 +106,11 @@ static plan *mkplan(const solver *s, const problem *p_, planner *plnr)
      if (d == kernels + NELEM(kernels))
           return 0;
 
+#if HAVE_REFLECT_AVX2
+     pln = MKPLAN_DFT(P, &adt, forward ? d->forward : d->backward);
+#else
      pln = MKPLAN_DFT(P, &adt, apply);
+#endif
      pln->desc = d;
      pln->forward = forward;
      pln->super.super.ops = d->ops;

@@ -76,16 +76,20 @@ void X(dft_conf_standard)(planner *p)
        X(solvtab_exec)(X(solvtab_dft_vsx), p);
 #endif
 #if HAVE_NEON
-     if (X(have_simd_neon)()) {
-	  X(solvtab_exec)(X(solvtab_dft_neon), p);
-#if HAVE_REFLECT
-	  {
-	       static const solvtab reflect = {
-		    SOLVTAB(X(dft_reflect_register)), SOLVTAB_END
-	       };
-	       X(solvtab_exec)(reflect, p);
-	  }
+     if (X(have_simd_neon)())
+          X(solvtab_exec)(X(solvtab_dft_neon), p);
 #endif
+#if HAVE_REFLECT
+#  if HAVE_REFLECT_AVX2
+     if (X(have_simd_avx2)() && __builtin_cpu_supports("fma"))
+#  else
+     if (X(have_simd_neon)())
+#  endif
+     {
+          static const solvtab reflect = {
+               SOLVTAB(X(dft_reflect_register)), SOLVTAB_END
+          };
+          X(solvtab_exec)(reflect, p);
      }
 #endif
 #if HAVE_SVE

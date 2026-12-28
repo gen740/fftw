@@ -13,7 +13,7 @@ def summarize(directory):
         for r in csv.DictReader(f):
             p = (r["seed"], int(r["n"]), int(r["sign"]), r["mode"], int(r["patched"]))
             assert p not in plans
-            plans[p] = (float(r["planning_ms"]), "dft-reflect-neon-" in r["plan"])
+            plans[p] = (float(r["planning_ms"]), "dft-reflect-" in r["plan"])
     cases = defaultdict(lambda: defaultdict(list))
     with (directory / "rows.csv").open() as f:
         for r in csv.DictReader(f):

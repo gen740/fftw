@@ -204,13 +204,18 @@ if test "$have_neon" = "yes"; then
 fi
 AM_CONDITIONAL(HAVE_NEON, test "$have_neon" = "yes")
 
-AC_ARG_ENABLE(reflect, [AS_HELP_STRING([--enable-reflect],[add experimental Apple arm64 Reflect DFTs (needs --enable-neon)])],
+AC_ARG_ENABLE(reflect, [AS_HELP_STRING([--enable-reflect],[add experimental Reflect DFTs for Apple arm64 NEON or Linux x86-64 AVX2/FMA])],
               have_reflect=$enableval, have_reflect=no)
 AC_ARG_VAR([REFLECT_SRC], [absolute path to a gen740/fft checkout for Reflect code generation])
+have_reflect_avx2=no
 if test "$have_reflect" = yes; then
-    case "$host_cpu-$host_os-$PRECISION-$have_neon" in
-        aarch64-darwin*-d-yes) ;;
-        *) AC_MSG_ERROR([Reflect needs Apple arm64, double precision and --enable-neon]) ;;
+    case "$host_cpu-$host_os-$PRECISION-$have_neon-$have_avx2" in
+        aarch64-darwin*-d-yes-*) ;;
+        x86_64-linux*-d-*-yes)
+            have_reflect_avx2=yes
+            AC_DEFINE(HAVE_REFLECT_AVX2,1,[Define to build the AVX2/FMA3 Reflect kernels.])
+            ;;
+        *) AC_MSG_ERROR([Reflect needs double precision and either Apple arm64 --enable-neon or Linux x86-64 --enable-avx2]) ;;
     esac
     AS_IF([test ! -f "$REFLECT_SRC/reflect/reference.csv"],
           [AC_MSG_ERROR([set REFLECT_SRC to the gen740/fft source directory])])
@@ -220,6 +225,7 @@ if test "$have_reflect" = yes; then
     AC_DEFINE(HAVE_REFLECT,1,[Define to enable experimental Reflect DFTs.])
 fi
 AM_CONDITIONAL(HAVE_REFLECT, test "$have_reflect" = yes)
+AM_CONDITIONAL(HAVE_REFLECT_AVX2, test "$have_reflect_avx2" = yes)
 
 AC_ARG_ENABLE(armv8-pmccntr-el0, [AS_HELP_STRING([--enable-armv8-pmccntr-el0],[enable the cycle counter on ARMv8 via the PMCCNTR_EL0 register (see README-perfcounters for details and mandatory instructions)])], have_armv8pmccntrel0=$enableval)
 if test "$have_armv8pmccntrel0"x = "yes"x; then

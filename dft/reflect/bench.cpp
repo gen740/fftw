@@ -1,4 +1,4 @@
-// Compare two FFTW dylibs through the public API in the same process.
+// Compare two FFTW libraries through the public API in the same process.
 // Build with assertions enabled. See README.md.
 #include <algorithm>
 #include <cassert>
@@ -39,7 +39,11 @@ struct Library {
 #undef API
   explicit Library(const char *path) : handle(open(path)) {}
   static void *open(const char *path) {
-    void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
+    int flags = RTLD_NOW | RTLD_LOCAL;
+#ifdef RTLD_FIRST
+    flags |= RTLD_FIRST;
+#endif
+    void *h = dlopen(path, flags);
     if (!h) {
       fprintf(stderr, "%s\n", dlerror());
       abort();
@@ -48,7 +52,20 @@ struct Library {
   }
 };
 
-static uint64_t now() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static uint64_t now() {
+#ifdef __APPLE__
+  return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
+  timespec t;
+  assert(clock_gettime(CLOCK_MONOTONIC_RAW, &t) == 0);
+  return uint64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
+#endif
+}
+#ifdef __x86_64__
+constexpr int min_size = 16;
+#else
+constexpr int min_size = 32;
+#endif
 constexpr int capacity = 8192;
 alignas(128) static double x[2 * capacity], y[2 * capacity],
     reference[2 * capacity];
@@ -81,8 +98,8 @@ static void compare(Library &stock, Library &patch, Trial t, unsigned seed,
     assert(plans[v]);
     char *p = l.sprint_plan(plans[v]);
     assert(p);
-    reflect[v] = strstr(p, "dft-reflect-neon-") != nullptr;
-    if (v && t.flags == FFTW_ESTIMATE && n >= 32 && n <= 2048 && !(n & (n - 1)))
+    reflect[v] = strstr(p, "dft-reflect-") != nullptr;
+    if (v && t.flags == FFTW_ESTIMATE && n >= min_size && n <= 2048 && !(n & (n - 1)))
       assert(reflect[v]);
     for (char *c = p; *c; c++)
       if (*c == '\n' || *c == ',')
@@ -138,11 +155,13 @@ static void compare(Library &stock, Library &patch, Trial t, unsigned seed,
 int main(int argc, char **argv) {
   if (argc < 7) {
     fprintf(stderr,
-            "usage: %s stock.dylib patch.dylib seed rounds modes n...\n",
+            "usage: %s stock-library patched-library seed rounds modes n...\n",
             argv[0]);
     return 2;
   }
+#ifdef __APPLE__
   assert(pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0);
+#endif
   Library stock(argv[1]), patch(argv[2]);
   assert(stock.execute != patch.execute &&
          stock.plan_dft_1d != patch.plan_dft_1d);

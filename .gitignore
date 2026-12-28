@@ -108,3 +108,4 @@ missing
 py-compile
 compile
 /dft/reflect-kernels.S*
+/dft/reflect-avx2.c*

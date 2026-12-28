@@ -1,5 +1,6 @@
-**Reflect FFT on Apple arm64** · [Build the optional NEON solver and compare it with stock FFTW](dft/reflect/README.md).
-This branch keeps the default FFTW build unchanged.
+**Reflect FFT for Apple arm64 and Linux x86-64** · [Build and benchmark the NEON or AVX2/FMA solver](dft/reflect/README.md).
+
+The solver is optional. The default FFTW build is unchanged.
 
 ---
 

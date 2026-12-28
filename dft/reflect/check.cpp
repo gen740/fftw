@@ -44,17 +44,22 @@ static double compare(const Vec &a, const Vec &b) {
   return rel;
 }
 
-static void verify(int n, int sign, int adds, int fmas) {
+#ifdef __x86_64__
+#define ISA "avx2"
+#else
+#define ISA "neon"
+#endif
+static void verify(int n, int sign, int adds, int fmas, int va, int vf) {
   fftw_forget_wisdom();
   Vec x(2 * n), y(2 * n);
   unsigned flags = FFTW_ESTIMATE | FFTW_PRESERVE_INPUT;
   auto p = fftw_plan_dft_1d(n, data(x), data(y), sign, flags);
-  std::string expected = "(dft-reflect-neon-" + std::to_string(n) +
+  std::string expected = "(dft-reflect-" ISA "-" + std::to_string(n) +
                          (sign < 0 ? "-forward)" : "-backward)");
   assert(describe(p) == expected);
   double a, m, f;
   fftw_flops(p, &a, &m, &f);
-  assert(2 * a == adds && 2 * f == fmas && m == 0);
+  assert(a == va && f == vf && m == 0);
 
   std::vector<Z> roots(n);
   for (int j = 0; j < n; j++)
@@ -119,7 +124,7 @@ static void fallback() {
   int n = 128;
   Vec x(4 * n), y(4 * n);
   auto check = [](fftw_plan p) {
-    assert(!describe(p).starts_with("(dft-reflect-neon-"));
+    assert(!describe(p).starts_with("(dft-reflect-"));
     fftw_execute(p);
     fftw_destroy_plan(p);
     fftw_forget_wisdom();
@@ -151,8 +156,13 @@ static void fallback() {
 int main() {
   puts("n,sign,scalar_gates,bases,max_relative_l2");
   for (int sign : {FFTW_FORWARD, FFTW_BACKWARD}) {
-#define REFLECT(n, a, f, scratch) verify(n, sign, a, f);
+#ifdef __x86_64__
+#define REFLECT(n, a, f, scratch, va, vf) verify(n, sign, a, f, va, vf);
+#include "avx2.def"
+#else
+#define REFLECT(n, a, f, scratch) verify(n, sign, a, f, a / 2, f / 2);
 #include "sizes.def"
+#endif
 #undef REFLECT
   }
   fallback();
