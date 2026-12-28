@@ -75,6 +75,9 @@ void X(dft_generic_register)(planner *p);
 void X(dft_rader_register)(planner *p);
 void X(dft_bluestein_register)(planner *p);
 void X(dft_nop_register)(planner *p);
+#if HAVE_REFLECT
+void X(dft_reflect_register)(planner *p);
+#endif
 void X(ct_generic_register)(planner *p);
 void X(ct_genericbuf_register)(planner *p);
 

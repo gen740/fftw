@@ -107,3 +107,4 @@ depcomp
 missing
 py-compile
 compile
+/dft/reflect-kernels.S*

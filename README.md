@@ -1,3 +1,8 @@
+**Reflect FFT on Apple arm64** · [Build the optional NEON solver and compare it with stock FFTW](dft/reflect/README.md).
+This branch keeps the default FFTW build unchanged.
+
+---
+
 *DO NOT CHECK OUT THESE FILES FROM GITHUB UNLESS YOU KNOW WHAT YOU ARE
 DOING.*  (See below.)
 

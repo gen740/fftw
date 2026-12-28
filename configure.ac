@@ -204,6 +204,23 @@ if test "$have_neon" = "yes"; then
 fi
 AM_CONDITIONAL(HAVE_NEON, test "$have_neon" = "yes")
 
+AC_ARG_ENABLE(reflect, [AS_HELP_STRING([--enable-reflect],[add experimental Apple arm64 Reflect DFTs (needs --enable-neon)])],
+              have_reflect=$enableval, have_reflect=no)
+AC_ARG_VAR([REFLECT_SRC], [absolute path to a gen740/fft checkout for Reflect code generation])
+if test "$have_reflect" = yes; then
+    case "$host_cpu-$host_os-$PRECISION-$have_neon" in
+        aarch64-darwin*-d-yes) ;;
+        *) AC_MSG_ERROR([Reflect needs Apple arm64, double precision and --enable-neon]) ;;
+    esac
+    AS_IF([test ! -f "$REFLECT_SRC/reflect/reference.csv"],
+          [AC_MSG_ERROR([set REFLECT_SRC to the gen740/fft source directory])])
+    REFLECT_SRC=`cd "$REFLECT_SRC" && pwd`
+    AC_PATH_PROG([REFLECT_PYTHON], [python3])
+    AS_IF([test -z "$REFLECT_PYTHON"], [AC_MSG_ERROR([Reflect needs python3])])
+    AC_DEFINE(HAVE_REFLECT,1,[Define to enable experimental Reflect DFTs.])
+fi
+AM_CONDITIONAL(HAVE_REFLECT, test "$have_reflect" = yes)
+
 AC_ARG_ENABLE(armv8-pmccntr-el0, [AS_HELP_STRING([--enable-armv8-pmccntr-el0],[enable the cycle counter on ARMv8 via the PMCCNTR_EL0 register (see README-perfcounters for details and mandatory instructions)])], have_armv8pmccntrel0=$enableval)
 if test "$have_armv8pmccntrel0"x = "yes"x; then
     AC_DEFINE(HAVE_ARMV8_PMCCNTR_EL0,1,[Define if you have enabled the PMCCNTR_EL0 cycle counter on ARMv8])
@@ -305,6 +322,7 @@ AC_SUBST(PREC_SUFFIX)
 dnl Checks for programs.
 AC_PROG_CC
 AM_PROG_CC_C_O
+AM_PROG_AS
 AX_COMPILER_VENDOR
 AC_PROG_CC_STDC
 AC_PROG_INSTALL
