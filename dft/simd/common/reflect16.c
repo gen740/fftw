@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 gen740. SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Reflect, 16-point complex DFT. One circuit serves both a direct n2
- * codelet and the DIT t2 step. See gen740/fft, reflect, short policy.
+ * codelet and the DIT step. See gen740/algorithm, fft/reflect-fft, short policy.
  */
 #include "dft/codelet-dft.h"
 #include SIMD_HEADER
@@ -14,7 +14,26 @@
 #if R16 && !defined(FFTW_SINGLE)
 
 extern const kdft_genus XSIMD(dft_n2fsimd_genus), XSIMD(dft_n2bsimd_genus);
-extern const ct_genus XSIMD(dft_t2fsimd_genus), XSIMD(dft_t2bsimd_genus);
+/* FCMLA reads one (cos,sin) pair per factor. Other targets use the
+ * expanded t2 table with replicated cosines and signed sines. */
+#if R16 == 3 && defined(__aarch64__) && defined(__ARM_FEATURE_COMPLEX)
+#  define R16_FCMA 1
+#  define R16_TW VTW1
+#  define R16_TWVL TWVL1
+#  define R16_TF XSIMD(dft_t1fsimd_genus)
+#  define R16_TB XSIMD(dft_t1bsimd_genus)
+#  define ADDI(x,y) vcmlaq_rot90_f64(y,vdupq_n_f64(1),x)
+#  define SUBI(x,y) vcmlaq_rot270_f64(y,vdupq_n_f64(1),x)
+#else
+#  define R16_FCMA 0
+#  define R16_TW VTW2
+#  define R16_TWVL TWVL2
+#  define R16_TF XSIMD(dft_t2fsimd_genus)
+#  define R16_TB XSIMD(dft_t2bsimd_genus)
+#  define ADDI(x,y) rotate_add(x,1,y)
+#  define SUBI(x,y) rotate_add(x,-1,y)
+#endif
+extern const ct_genus R16_TF, R16_TB;
 
 /* Lanes (Im a, Re b) and (Re a, Im b), independently in each pair. */
 #if R16 == 1
@@ -31,6 +50,17 @@ extern const ct_genus XSIMD(dft_t2fsimd_genus), XSIMD(dft_t2bsimd_genus);
 #  define RI(r,i)    VLIT(r,i)
 #endif
 
+/* y + i * a * x */
+static inline V rotate_add(V x, R a, V y)
+{
+#if R16_FCMA
+     return vcmlaq_rot90_f64(y,vdupq_n_f64(a),x);
+#else
+     const V scale = RI(a,-a);
+     return VFNMS(FLIP_RI(x),scale,y);
+#endif
+}
+
 /* dit and backward are constants at each call site. Consume the entire
  * input before storing anything, including for in-place DIT steps. */
 #if defined(__GNUC__)
@@ -42,9 +72,6 @@ static inline void butterfly(const R *x, stride is, R *y, INT ovs,
      const V two = VLIT(2,2), pm = RI(2,-2);
      DVK(h, 0.7071067811865476);
      const V mix = RI(1.4142135623730951,-2);
-     const V t = RI(0.4142135623730951,-0.4142135623730951);
-     const V u = RI(1.17157287525381,-1.17157287525381);
-     const V c = RI(1.8477590650225735,-1.8477590650225735);
      DVK(root2, 1.4142135623730951);
      DVK(tan8, 0.4142135623730951);
      DVK(sec2, 1.17157287525381);
@@ -56,8 +83,15 @@ static inline void butterfly(const R *x, stride is, R *y, INT ovs,
      for (j = 1; j < 16; ++j) {
           V z = LDA(x + WS(is,j), 2, x);
           if (dit) {
-               const R *w = W + (j-1) * 2 * TWVL2;
+               const R *w = W + (j-1) * 2 * R16_TWVL;
+#if R16_FCMA
+               V factor = LDA(w,2,0);
+               V re = vmulq_laneq_f64(z,factor,0);
+               z = backward ? vcmlaq_rot90_f64(re,factor,z)
+                            : vcmlaq_rot270_f64(re,factor,z);
+#else
                z = backward ? BYTW2(w,z) : BYTWJ2(w,z);
+#endif
           }
           a[j] = z;
      }
@@ -94,34 +128,33 @@ static inline void butterfly(const R *x, stride is, R *y, INT ovs,
      } while (0)
      OUT(0, VSUB(v13,v29));
      OUT(8, VADD(v13,v29));
-     OUT(4, VFMAI(v28,v14));
-     OUT(12, VFNMSI(v28,v14));
+     OUT(4, ADDI(v28,v14));
+     OUT(12, SUBI(v28,v14));
 
      V v36 = VADD(v15,FLIP_RI(v16));
      V v37 = VFMA(CROSS(v11,v3),mix,v36), v38 = VFMA(PAIR(v9,v1),mix,v36);
      V v39 = VFNMS(v26,tan8,v21);
      V v40 = VFMA(v23,VADD(tan8,tan8),v39), v41 = VFNMS(v18,two,v39);
-     V v42 = VFNMS(FLIP_RI(v41),t,v40);
-     V v43 = VFNMS(FLIP_RI(v26),u,v42), v44 = VFNMS(v21,sec2,v42);
+     V v42 = rotate_add(v41,0.4142135623730951,v40);
+     V v43 = rotate_add(v26,1.17157287525381,v42), v44 = VFNMS(v21,sec2,v42);
      V v45 = VFMA(v43,cos8,VCONJ(v38));
      V v46 = VFNMS(v40,VADD(cos8,cos8),v45);
-     V v47 = VFNMS(FLIP_RI(v16),pm,v45);
+     V v47 = rotate_add(v16,2,v45);
      OUT(7, v46);
      OUT(1, v47);
      OUT(15, VFMS(v38,pm,v46));
      OUT(9, VFNMS(v43,VADD(cos8,cos8),v47));
 
      V v50 = VFNMS(v44,scale,v37);
-     V v51 = VFNMS(FLIP_RI(v41),c,v50), v52 = VFMS(v15,two,v50);
+     V v51 = rotate_add(v41,1.8477590650225735,v50), v52 = VFMS(v15,two,v50);
      OUT(3, v51);
      OUT(5, v52);
      OUT(11, VFMS(v37,two,v51));
      OUT(13, VFNMS(v44,VADD(scale,scale),v52));
 
-     V v55 = VFNMSI(v12,v5), v56 = VFMAI(v30,v31);
+     V v55 = SUBI(v12,v5), v56 = ADDI(v30,v31);
      V v57 = VFNMS(v56,h,v55);
-     const V qr = RI(1.4142135623730951,-1.4142135623730951);
-     V v58 = VFNMS(FLIP_RI(v30),qr,v57), v59 = VFNMS(FLIP_RI(v12),pm,v57);
+     V v58 = rotate_add(v30,1.4142135623730951,v57), v59 = rotate_add(v12,2,v57);
      OUT(14, v58);
      OUT(2, v59);
      OUT(6, VFMS(v55,two,v58));
@@ -148,7 +181,7 @@ CODELETS(b,ii,io,1)
 #define TLOOP(in,back,step,inc) \
      for (j = mb; j < me; j += VL) { \
           R *x = in + (j-mb)*(inc); \
-          butterfly(x, step, x, inc, W + j*(TWVL2/VL)*30, 1, back); \
+          butterfly(x, step, x, inc, W + j*(R16_TWVL/VL)*30, 1, back); \
      }
 #define TWIDDLE(dir,in,back) \
 static void t_##dir(R *ri, R *ii, const R *W, stride rs, INT mb, INT me, INT ms) \
@@ -157,6 +190,7 @@ static void t_##dir(R *ri, R *ii, const R *W, stride rs, INT mb, INT me, INT ms)
      UNUSED(ri); UNUSED(ii); \
      if (R16 == 1 && ms == 2 && rs == 32) { TLOOP(in,back,32,2) } \
      else if (R16 == 1 && ms == 2 && rs == 64) { TLOOP(in,back,64,2) } \
+     else if (R16 == 1 && ms == 2 && rs == 128) { TLOOP(in,back,128,2) } \
      else { TLOOP(in,back,rs,ms) } \
      VLEAVE(); \
 }
@@ -173,19 +207,19 @@ __attribute__((target("avx512f,avx512vl"))) TWIDDLE(b_vl,ii,1)
 #endif
 
 static const tw_instr tw[] = {
-     VTW2(0,1), VTW2(0,2), VTW2(0,3), VTW2(0,4), VTW2(0,5),
-     VTW2(0,6), VTW2(0,7), VTW2(0,8), VTW2(0,9), VTW2(0,10),
-     VTW2(0,11), VTW2(0,12), VTW2(0,13), VTW2(0,14), VTW2(0,15),
+     R16_TW(0,1), R16_TW(0,2), R16_TW(0,3), R16_TW(0,4), R16_TW(0,5),
+     R16_TW(0,6), R16_TW(0,7), R16_TW(0,8), R16_TW(0,9), R16_TW(0,10),
+     R16_TW(0,11), R16_TW(0,12), R16_TW(0,13), R16_TW(0,14), R16_TW(0,15),
      { TW_NEXT, VL, 0 }
 };
 
 void XSIMD(codelet_reflect16)(planner *p)
 {
-     /* t2 also uses one vector multiply and one FMA per twiddled input. */
+     /* The DIT step also uses one vector multiply and one FMA per twiddled input. */
      static const kdft_desc nf = {16, XSIMD_STRING("reflect16_nf"), {25,0,37,0}, &XSIMD(dft_n2fsimd_genus), 0,2,0,0};
      static const kdft_desc nb = {16, XSIMD_STRING("reflect16_nb"), {25,0,37,0}, &XSIMD(dft_n2bsimd_genus), 0,2,0,0};
-     static const ct_desc tf = {16, XSIMD_STRING("reflect16_tf"), tw, &XSIMD(dft_t2fsimd_genus), {25,15,52,0}, 0,0,0};
-     static const ct_desc tb = {16, XSIMD_STRING("reflect16_tb"), tw, &XSIMD(dft_t2bsimd_genus), {25,15,52,0}, 0,0,0};
+     static const ct_desc tf = {16, XSIMD_STRING("reflect16_tf"), tw, &R16_TF, {25,15,52,0}, 0,0,0};
+     static const ct_desc tb = {16, XSIMD_STRING("reflect16_tb"), tw, &R16_TB, {25,15,52,0}, 0,0,0};
      X(kdft_register)(p,n_f,&nf);
      X(kdft_register)(p,n_b,&nb);
      X(kdft_dit_register)(p,SELECT(f),&tf);
