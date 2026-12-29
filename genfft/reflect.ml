@@ -17,7 +17,7 @@ let schedule n sign input output =
   let a = Array.init n (fun k -> bind (input k)) in
   let store k x = emit (fst (output ((n + sign * k) mod n))) x in
   let rot x = nan Expr.I @* x in
-  let scaled_i k x = k @* bind (rot x) in
+  let scaled_i k x = k @* rot x in
   let h = inverse_int_sqrt 2 and r = int_sqrt 2 in
   let t = tan 16 1 and c = real (exp 16 1) in
   let u = one @+ t @* t and s = c @* cot 16 1 in

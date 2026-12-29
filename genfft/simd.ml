@@ -89,6 +89,12 @@ and unparse_expr =
     | (a :: b)                          -> op2 "VADD" [a] b
     | [] -> failwith "unparse_plus"
   and op3 nam a b c =
+    (* Keep the quarter turn inside a scaled complex multiply-add. *)
+    let nam, b = match nam, a, b with
+      | ("VFMA" | "VFNMS"), Num _, Times (NaN I, x) when !Reflect.enabled ->
+          nam ^ "SI", x
+      | _ -> nam, b
+    in
     nam ^ "(" ^ (unparse_expr a) ^ ", " ^ (unparse_expr b) ^ ", " ^
     (unparse_plus c) ^ ")"
   and op2 nam a b = 
@@ -207,9 +213,21 @@ and unparse_function = function
 
 let extract_constants f =
   let constlist = flatten (map expr_to_constants (C.ast_to_expr_list f))
-  in map
+  in
+  let constants = unique_constants constlist in
+  let decls = map
        (fun n ->
 	  Tdecl 
 	    ("DVK(" ^ (Number.to_konst n) ^ ", " ^ (Number.to_string n) ^ 
 	       ");\n"))
-       (unique_constants constlist)
+       constants in
+  if not !Reflect.enabled || constants = [] then decls else
+    let literal n =
+      let v = Number.to_string n in
+      Printf.sprintf "VLIT(%s, %s),\n" v v in
+    let load j n =
+      Printf.sprintf "const V %s = K[%d];\n" (Number.to_konst n) j in
+    Tdecl ("#ifdef REFLECT_VECTOR_CONSTANTS\nstatic const volatile V K[] = {\n" ^
+           String.concat "" (map literal constants) ^ "};\n" ^
+           String.concat "" (List.mapi load constants) ^ "#else\n")
+    :: decls @ [Tdecl "#endif\n"]

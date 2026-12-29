@@ -327,7 +327,9 @@ let count_memory_acc f =
   in (count_ast body) + 
     fold_left count_acc_expr_func 0 (fcn_to_expr_list f)
 
-let good_for_fma = To_alist.good_for_fma
+let good_for_fma = function
+  | Num _, Times (NaN I, Load _) when !Reflect.enabled -> true
+  | args -> To_alist.good_for_fma args
 
 let build_fma = function
   | [a; Times (b, c)] when good_for_fma (b, c) -> Some (a, b, c)

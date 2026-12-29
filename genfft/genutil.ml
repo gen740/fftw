@@ -302,6 +302,7 @@ let unparse tree =
     (Printf.sprintf "#include \"%s\"\n\n" !Magic.inklude)
   else "") ^
   (if !Simdmagic.simd_mode then
+    (if !Reflect.enabled then "#include \"dft/simd/reflect.h\"\n" else "") ^
     Simd.unparse_function tree
   else
     C.unparse_function tree)
