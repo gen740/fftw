@@ -32,6 +32,7 @@ let urs = ref Stride_variable
 let ums = ref Stride_variable
 
 let speclist = [
+  Reflect.option;
   "-dit",
   Arg.Unit(fun () -> ditdif := DIT),
   " generate a DIT codelet";
@@ -83,14 +84,17 @@ let generate n =
       locations sms
   in
   let liloc = load_array_r n iloc in
-  let fft = Trig.dft_via_rdft  in
-  let output =
-    match !ditdif with
-    | DIT -> array n (fft sign n (byw liloc))
-    | DIF -> array n (byw (fft sign n liloc))
+  let annot =
+    if !Reflect.enabled then begin
+      if !ditdif <> DIT then invalid_arg "-reflect16 requires DIT";
+      Annotate.annotate [] (Reflect.schedule n sign (byw liloc) oloc)
+    end else
+      let fft = Trig.dft_via_rdft sign n in
+      let output = match !ditdif with
+        | DIT -> array n (fft (byw liloc))
+        | DIF -> array n (byw (fft liloc))
+      in standard_optimizer (store_array_r n oloc output)
   in
-  let odag = store_array_r n oloc output in
-  let annot = standard_optimizer odag in
 
   let vm = CVar m and vmb = CVar mb and vme = CVar me in
 

@@ -32,6 +32,7 @@ let uivstride = ref Stride_variable
 let uovstride = ref Stride_variable
 
 let speclist = [
+  Reflect.option;
   "-with-istride",
   Arg.String(fun x -> uistride := arg_to_stride x),
   " specialize for given input stride";
@@ -76,15 +77,13 @@ let generate n =
   let sivs = stride_to_string "ivs" !uivstride in
   let sovs = stride_to_string "ovs" !uovstride in
 
-  let fft = Trig.dft_via_rdft in
-
   let locations = unique_array_c n in
   let input = 
     locative_array_c n 
       (C.array_subscript riarray vistride)
       (C.array_subscript "BUG" vistride)
       locations sivs in
-  let output = fft sign n (load_array_r n input) in
+  let samples = load_array_r n input in
   let oloc = 
     locative_array_c n 
       (C.array_subscript roarray vostride)
@@ -100,8 +99,13 @@ let generate n =
       else failwith "invalid n for -store-multiple"
     else []
   in
-  let odag = store_array_r n oloc output in
-  let annot = nonstandard_optimizer list_of_buddy_stores odag in
+  let annot =
+    if !Reflect.enabled then
+      Annotate.annotate list_of_buddy_stores (Reflect.schedule n sign samples oloc)
+    else
+      let output = Trig.dft_via_rdft sign n samples in
+      nonstandard_optimizer list_of_buddy_stores (store_array_r n oloc output)
+  in
 
   let body = Block (
     [Decl ("INT", i);

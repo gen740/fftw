@@ -18,6 +18,15 @@ GFLAGS = -simd $(FLAGS_COMMON) -pipeline-latency 8
 FLAGS_T2S=-twiddle-log3 -precompute-twiddles
 FLAGS_T3=-twiddle-log3 -precompute-twiddles -no-generate-bytw
 
+# Packed Reflect graph. The suffix selects the DFT sign.
+R16FLAGS = -fma $(GFLAGS) -reflect16 -n 16 -name $(@:.c=) -sign $(if $(filter b,$*),1,-1)
+
+reflect16_n2%.c: $(CODELET_DEPS) $(GEN_NOTW_C)
+	($(PRELUDE_COMMANDS_DFT); $(GEN_NOTW_C) $(R16FLAGS) -with-ostride 2 -store-multiple 2 -include dft/simd/n2$*.h) | $(ADD_DATE) | $(INDENT) >$@
+
+reflect16_t1%.c: $(CODELET_DEPS) $(GEN_TWIDDLE_C)
+	($(PRELUDE_COMMANDS_DFT); $(GEN_TWIDDLE_C) $(R16FLAGS) -include dft/simd/t1$*.h) | $(ADD_DATE) | $(INDENT) >$@
+
 n1fv_%.c:  $(CODELET_DEPS) $(GEN_NOTW_C)
 	($(PRELUDE_COMMANDS_DFT); $(TWOVERS) $(GEN_NOTW_C) $(GFLAGS) -n $* -name n1fv_$* -include "dft/simd/n1f.h") | $(ADD_DATE) | $(INDENT) >$@
 
