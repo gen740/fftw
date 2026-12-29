@@ -27,6 +27,16 @@ reflect16_n2%.c: $(CODELET_DEPS) $(GEN_NOTW_C)
 reflect16_t1%.c: $(CODELET_DEPS) $(GEN_TWIDDLE_C)
 	($(PRELUDE_COMMANDS_DFT); $(GEN_TWIDDLE_C) $(R16FLAGS) -include dft/simd/t1$*.h) | $(ADD_DATE) | $(INDENT) >$@
 
+# Expanded twiddles help AVX2 but displace compact FCMLA plans on NEON.
+# The shared SIMD codelet list needs a registration symbol on every target.
+reflect16_t2%.c: $(CODELET_DEPS) $(GEN_TWIDDLE_C)
+	($(PRELUDE_COMMANDS_DFT); \
+	echo '#if defined(HAVE_AVX2) && !defined(FFTW_SINGLE)'; \
+	$(GEN_TWIDDLE_C) $(R16FLAGS) -include dft/simd/t2$*.h; \
+	echo; echo '#else'; echo '#include SIMD_HEADER'; \
+	echo 'void XSIMD(codelet_$(@:.c=))(planner *p) { UNUSED(p); }'; \
+	echo '#endif') | $(ADD_DATE) | $(INDENT) >$@
+
 n1fv_%.c:  $(CODELET_DEPS) $(GEN_NOTW_C)
 	($(PRELUDE_COMMANDS_DFT); $(TWOVERS) $(GEN_NOTW_C) $(GFLAGS) -n $* -name n1fv_$* -include "dft/simd/n1f.h") | $(ADD_DATE) | $(INDENT) >$@
 
